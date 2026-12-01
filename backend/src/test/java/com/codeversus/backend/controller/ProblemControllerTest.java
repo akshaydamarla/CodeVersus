@@ -1,12 +1,14 @@
 package com.codeversus.backend.controller;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
-
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,5 +57,33 @@ public class ProblemControllerTest {
 	                .andExpect(jsonPath("$.error").value("Not Found"))
 	                .andExpect(jsonPath("$.message").value("Problem not found with id: 99"));
 	  }
+	 
+	 @Test
+	 void getProblems_withInvalidDifficulty_returns400ListingAllowedValues() throws Exception {
+	     mocMvc.perform(get("/api/v1/problems").param("difficulty", "SUPERHARD"))
+	             .andExpect(status().isBadRequest())
+	             .andExpect(jsonPath("$.status").value(400))
+	             .andExpect(jsonPath("$.message", containsString("Allowed values")))
+	             .andExpect(jsonPath("$.message", containsString("EASY")));
+	 }
+
+	 @Test
+	 void getProblemById_withNonNumericId_returns400() throws Exception {
+	     mocMvc.perform(get("/api/v1/problems/abc"))
+	             .andExpect(status().isBadRequest())
+	             .andExpect(jsonPath("$.message", containsString("'abc'")))
+	             .andExpect(jsonPath("$.message", containsString("'id'")));
+	 }
+
+	 @Test
+	 void getProblemById_whenUnexpectedFailure_returns500WithoutLeakingDetails() throws Exception {
+	     given(problemService.getProblemById(1L))
+	             .willThrow(new RuntimeException("password=secret123 table=problems"));
+
+	     mocMvc.perform(get("/api/v1/problems/1"))
+	             .andExpect(status().isInternalServerError())
+	             .andExpect(jsonPath("$.message").value("An Unexpected error occured!"))
+	             .andExpect(content().string(not(containsString("secret123"))));
+	 }
 
 }
