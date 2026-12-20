@@ -2,6 +2,6 @@ package com.codeversus.backend.enums;
 
 public enum ComparisonMode {
 	EXACT,
-	IGNORE_TRAILING_SPACES,
+	IGNORE_TRAILING_WHITESPACE,
 	TOKENS
 }

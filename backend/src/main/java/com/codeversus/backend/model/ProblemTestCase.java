@@ -27,9 +27,8 @@ public class ProblemTestCase {
 		
 	}
 
-	public ProblemTestCase(Long id, Long suiteId, int caseNumber, String inputData, String expectedOutput,
+	public ProblemTestCase(Long suiteId, int caseNumber, String inputData, String expectedOutput,
 			boolean sample) {
-		this.id = id;
 		this.suiteId = suiteId;
 		this.caseNumber = caseNumber;
 		this.inputData = inputData;

@@ -38,16 +38,14 @@ public class ProblemTestSuite {
 		
 	}
 
-	public ProblemTestSuite(Long id, Long problemId, int version, SuiteStatus status, int timeLimitMs,
-			int memoryLimitMb, ComparisonMode comparisonMode, Instant createdAt) {
-		this.id = id;
+	public ProblemTestSuite(Long problemId, int version, SuiteStatus status, int timeLimitMs,
+			int memoryLimitMb, ComparisonMode comparisonMode) {
 		this.problemId = problemId;
 		this.version = version;
 		this.status = status;
 		this.timeLimitMs = timeLimitMs;
 		this.memoryLimitMb = memoryLimitMb;
 		this.comparisonMode = comparisonMode;
-		this.createdAt = createdAt;
 	}
 
 	public Long getId() {
