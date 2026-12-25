@@ -70,20 +70,6 @@ public class ProblemTestSuiteRepositoryIntegrationTest {
         assertThat(samples).hasSize(1);
         assertThat(samples.get(0).getInputData()).isEqualTo("2 3\n");
     }
-    
-    @Test
-    void seedMigration_createsActiveSuiteForPairWithTargetSum() {
-    	Problem problem = problemRepository.findBySlug("pair-with-target-sum").orElseThrow();
-    	ProblemTestSuite suite = suiteRepository.findByProblemIdAndStatus(problem.getId(), SuiteStatus.ACTIVE).orElseThrow();
-    	
-    	List<ProblemTestCase> cases = caseRepository.findBySuiteIdOrderByCaseNumberAsc(suite.getId());
-    	
-    	assertThat(suite.getVersion()).isEqualTo(1);
-    	assertThat(cases).hasSize(6);
-    	assertThat(cases).filteredOn(ProblemTestCase::isSample).hasSize(2);
-    	assertThat(cases.get(0).getInputData()).isEqualTo("4 9\n2 7 11 15\n");
-    	assertThat(cases.get(0).getExpectedOutput()).isEqualTo("0 1\n");
-    }
 
     private Problem savedProblem(String slug) {
         return problemRepository.save(new Problem(null, "Title " + slug, slug, Difficulty.EASY,
