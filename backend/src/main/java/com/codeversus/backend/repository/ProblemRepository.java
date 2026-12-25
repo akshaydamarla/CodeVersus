@@ -17,4 +17,6 @@ public interface ProblemRepository extends JpaRepository<Problem, Long>{
 	
 	Optional<Problem> findProblemByIdAndEnabledTrue(long id);
 	
+	Optional<Problem> findBySlug(String slug);
+	
 }
