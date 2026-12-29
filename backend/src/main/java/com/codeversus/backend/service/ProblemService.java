@@ -42,6 +42,11 @@ public class ProblemService {
 		return new ProblemDetail(problem, samples);
 	}
 
+	ProblemDetail pinned(long id, int version) {
+		var suite = suites.findByProblemIdAndVersion(id, version).orElseThrow();
+		return new ProblemDetail(repository.findById(id).orElseThrow(), loadSamples(suite.getId()));
+	}
+
 	private List<Sample> loadSamples(Long suiteId) {
 		return cases.findBySuiteIdAndSampleTrueOrderByCaseNumberAsc(suiteId).stream()
 				.filter(ProblemTestCase::isSample)

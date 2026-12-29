@@ -1,0 +1,106 @@
+package com.codeversus.backend.service;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.codeversus.backend.enums.Difficulty;
+
+@SpringBootTest
+class DuelIntegrationTest {
+	@Autowired DuelService service;
+	@Autowired JdbcTemplate db;
+	@MockitoBean ServerTime clock;
+	private final Instant now = Instant.parse("2026-05-10T08:00:00Z");
+	private final String host = player(), guest = player(), third = player();
+
+	static String player() {
+		return GuestTokens.hash(GuestTokens.issue());
+	}
+
+	@BeforeEach
+	void start() {
+		when(clock.now()).thenReturn(now);
+	}
+
+	@Test
+	void invitationIsHashedSingleUseAndMemberOnly() {
+		var invite = service.create(host, Difficulty.MEDIUM);
+		var id = invite.duel().id();
+		assertThat(db.queryForObject("select invitation_hash from duels where id=?", String.class, id))
+				.isEqualTo(GuestTokens.hash(invite.token()));
+		assertThatThrownBy(() -> service.join(host, invite.token())).isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> service.ready(id, host)).isInstanceOf(ResponseStatusException.class);
+		assertThat(service.join(guest, invite.token()).seat()).isEqualTo(2);
+		assertThatThrownBy(() -> service.join(third, invite.token())).isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> service.snapshot(id, third)).isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> service.create(guest, Difficulty.HARD)).isInstanceOf(ResponseStatusException.class);
+		assertThat(service.cancel(id, guest).phase()).isEqualTo("CANCELLED");
+		assertThat(service.create(host, Difficulty.HARD).duel().id()).isNotEqualTo(id);
+	}
+
+	@Test
+	void expiredLobbyFreesBothSeatsAndRejectsInvitation() {
+		var invite = service.create(host, Difficulty.EASY);
+		when(clock.now()).thenReturn(invite.duel().expiresAt());
+		assertThatThrownBy(() -> service.join(guest, invite.token())).isInstanceOf(ResponseStatusException.class);
+		assertThat(service.snapshot(invite.duel().id(), host).phase()).isEqualTo("EXPIRED");
+		var next = service.create(host, Difficulty.HARD);
+		service.join(guest, next.token());
+		when(clock.now()).thenReturn(next.duel().expiresAt());
+		assertThat(service.create(guest, Difficulty.HARD).duel().phase()).isEqualTo("LOBBY");
+		assertThat(service.snapshot(next.duel().id(), host).phase()).isEqualTo("EXPIRED");
+	}
+
+	@Test
+	void concurrentJoinClaimsOneSeatOnly() throws Exception {
+		var invite = service.create(host, Difficulty.HARD);
+		var gate = new CountDownLatch(1);
+		try (var pool = Executors.newFixedThreadPool(2)) {
+			var results = List.of(guest, third).stream().map(p -> pool.submit(() -> {
+				gate.await();
+				try {
+					return service.join(p, invite.token()).seat();
+				} catch (ResponseStatusException ex) {
+					return ex.getStatusCode().value();
+				}
+			})).toList();
+			gate.countDown();
+			assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactlyInAnyOrder(2, 404);
+		}
+	}
+
+	@Test
+	void retriesCannotMoveCountdownOrRevealProblemEarly() {
+		var invite = service.create(host, Difficulty.MEDIUM);
+		var id = invite.duel().id();
+		service.join(guest, invite.token());
+		assertThat(service.ready(id, host).phase()).isEqualTo("LOBBY");
+		var both = service.ready(id, guest);
+		assertThat(both.phase()).isEqualTo("COUNTDOWN");
+		assertThat(both.problem()).isNull();
+		assertThat(both.startsAt()).isEqualTo(now.plusSeconds(3));
+		assertThat(both.deadline()).isEqualTo(now.plusSeconds(483));
+		when(clock.now()).thenReturn(now.plusSeconds(2));
+		assertThat(service.ready(id, guest).startsAt()).isEqualTo(both.startsAt());
+		when(clock.now()).thenReturn(both.startsAt());
+		var a = service.snapshot(id, host);
+		var b = service.snapshot(id, guest);
+		assertThat(a.phase()).isEqualTo("PLAYING");
+		assertThat(a.problem()).isEqualTo(b.problem());
+		assertThat(a.problem().difficulty()).isEqualTo(Difficulty.MEDIUM);
+		assertThat(a.problem().samples()).hasSize(2);
+	}
+}
