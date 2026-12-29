@@ -36,7 +36,13 @@ const initialLink = location.hash.startsWith('#invite=')
   ? location.hash.slice(8)
   : ''
 const initialId = location.hash.match(/^#duel=([a-f0-9-]{36})$/)?.[1]
-const session = api<void>('/guest', {})
+let session: Promise<void> | undefined
+function ensureGuest() {
+  return (session ??= api<void>('/guest', {}).catch((error) => {
+    session = undefined
+    throw error
+  }))
+}
 const levels: Difficulty[] = ['EASY', 'MEDIUM', 'HARD']
 const title = (s: string) =>
   s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ')
@@ -71,7 +77,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    session
+    ensureGuest()
       .then(async () => {
         if (!initialLink)
           sync(await api<Duel | null>(initialId ? '/' + initialId : '/active'))
@@ -89,7 +95,10 @@ function App() {
     async function refresh() {
       try {
         const next = await api<Duel>('/' + id)
-        if (!stopped) sync(next)
+        if (!stopped) {
+          sync(next)
+          if (socket?.readyState === WebSocket.OPEN) setOnline(true)
+        }
       } catch {
         if (!stopped) setOnline(false)
       }
@@ -157,7 +166,7 @@ function App() {
     setError('')
     setBusy(true)
     try {
-      await session
+      await ensureGuest()
       await fn()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to connect')

@@ -6,7 +6,9 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const host = await browser.newContext({
   permissions: ['clipboard-read', 'clipboard-write'],
 })
-const guest = await browser.newContext()
+const guest = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+})
 const a = await host.newPage(),
   b = await guest.newPage()
 const button = (page, name) => page.getByRole('button', { name, exact: true })
@@ -54,9 +56,28 @@ try {
   await button(a, 'Link copied').waitFor()
   const invite = await a.evaluate(() => navigator.clipboard.readText())
   assert.ok(invite.startsWith(origin + '/#invite='))
+  const outsider = await browser.newContext()
+  const room = new URL(a.url()).hash.slice(6)
+  const headers = { 'X-CodeVersus': '1' }
+  await outsider.request.post(origin + '/api/v1/duels/guest', { headers })
+  assert.equal(
+    (await outsider.request.get(origin + '/api/v1/duels/' + room)).status(),
+    404,
+  )
+  assert.equal(
+    (
+      await outsider.request.post(
+        origin + '/api/v1/duels/' + room + '/ticket',
+        { headers },
+      )
+    ).status(),
+    404,
+  )
+  await outsider.close()
+  stage('Outsider denied both snapshot and socket ticket')
   await b.goto(invite)
   await button(b, 'Join duel').last().click()
-  for (const p of [a, b]) await p.locator('.on').waitFor()
+  for (const p of [a, b]) await p.locator('.on').waitFor({ state: 'attached' })
   stage('Two separate guests authenticated over WebSockets')
   await button(a, 'Ready up').click()
   await button(b, 'Ready up').click()
@@ -71,6 +92,14 @@ try {
   assert.ok(before <= 480 && before > 460)
   assert.ok(Math.abs(before - (await clock(b))) <= 1)
   stage('Shared problem ' + title + ', ' + before + ' seconds remaining')
+  assert.ok(
+    await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  )
+  if (process.env.CV_PREVIEW)
+    await b.screenshot({
+      path: process.env.CV_PREVIEW + '/mobile.png',
+      fullPage: true,
+    })
   if (process.env.CV_PREVIEW)
     await a.screenshot({ path: process.env.CV_PREVIEW + '/arena.png' })
   async function write(page, code) {

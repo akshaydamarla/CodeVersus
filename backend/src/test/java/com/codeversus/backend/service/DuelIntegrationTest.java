@@ -138,6 +138,24 @@ class DuelIntegrationTest {
 	}
 
 	@Test
+	void simultaneousCreationsCannotReserveTwoSeatsForTheSameGuest() throws Exception {
+		var gate = new CountDownLatch(1);
+		try (var pool = Executors.newFixedThreadPool(2)) {
+			var results = List.of(Difficulty.EASY, Difficulty.HARD).stream().map(level -> pool.submit(() -> {
+				gate.await();
+				try {
+					service.create(host, level);
+					return 200;
+				} catch (ResponseStatusException ex) {
+					return ex.getStatusCode().value();
+				}
+			})).toList();
+			gate.countDown();
+			assertThat(List.of(results.getFirst().get(), results.getLast().get())).containsExactlyInAnyOrder(200, 409);
+		}
+	}
+
+	@Test
 	void simultaneousAcceptsHaveOnlyOneWinner() throws Exception {
 		var id = play();
 		var a = UUID.randomUUID();
@@ -176,6 +194,21 @@ class DuelIntegrationTest {
 		service.receive(id, host, request, "source");
 		assertThat(service.forfeit(id, host).winner()).isEqualTo(2);
 		assertThat(service.complete(id, host, request, Verdict.ACCEPTED).winner()).isEqualTo(2);
+	}
+
+	@Test
+	void laterAcceptedWaitsForEarlierFailureAndCannotLeakSource() {
+		var id = play();
+		var first = UUID.randomUUID();
+		var second = UUID.randomUUID();
+		service.receive(id, host, first, "private-source");
+		assertThatThrownBy(() -> service.receive(id, host, UUID.randomUUID(), "another"))
+				.isInstanceOf(ResponseStatusException.class);
+		service.receive(id, guest, second, "other-source");
+		var pending = service.complete(id, guest, second, Verdict.ACCEPTED);
+		assertThat(pending.winner()).isNull();
+		assertThat(pending.toString()).doesNotContain("private-source", "other-source");
+		assertThat(service.complete(id, host, first, Verdict.WRONG_ANSWER).winner()).isEqualTo(2);
 	}
 
 	@Test

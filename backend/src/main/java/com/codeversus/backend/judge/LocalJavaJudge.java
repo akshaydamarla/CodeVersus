@@ -25,6 +25,8 @@ public class LocalJavaJudge implements JavaJudge {
 			String path = System.getenv("PATH");
 			command.environment().clear();
 			command.environment().put("PATH", path);
+			// Do not inherit registry credentials or proxy settings from the user's Docker config.
+			command.environment().put("DOCKER_CONFIG", "/var/empty");
 			worker = command.redirectError(ProcessBuilder.Redirect.INHERIT).start();
 			Process process = worker;
 			Thread writer = Thread.startVirtualThread(() -> {

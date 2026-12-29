@@ -44,7 +44,10 @@ public class ProblemService {
 
 	ProblemDetail pinned(long id, int version) {
 		var suite = suites.findByProblemIdAndVersion(id, version).orElseThrow();
-		return new ProblemDetail(repository.findById(id).orElseThrow(), loadSamples(suite.getId()));
+		var problem = repository.findProblemByIdAndEnabledTrue(id)
+				.orElseThrow(() -> new ProblemNotFoundException("Problem unavailable"));
+		return new ProblemDetail(problem, suite.getStatus() == SuiteStatus.ACTIVE
+				? loadSamples(suite.getId()) : List.of());
 	}
 
 	private List<Sample> loadSamples(Long suiteId) {
