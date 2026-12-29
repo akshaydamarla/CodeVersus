@@ -73,8 +73,17 @@ try {
     ).status(),
     404,
   )
+  assert.equal(
+    (
+      await outsider.request.post(origin + '/api/v1/duels/' + room + '/run', {
+        headers,
+        data: { source: 'class Main {}' },
+      })
+    ).status(),
+    404,
+  )
   await outsider.close()
-  stage('Outsider denied both snapshot and socket ticket')
+  stage('Outsider denied snapshot, socket ticket and Run')
   await b.goto(invite)
   await button(b, 'Join duel').last().click()
   for (const p of [a, b]) await p.locator('.on').waitFor({ state: 'attached' })
@@ -95,13 +104,6 @@ try {
   assert.ok(
     await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   )
-  if (process.env.CV_PREVIEW)
-    await b.screenshot({
-      path: process.env.CV_PREVIEW + '/mobile.png',
-      fullPage: true,
-    })
-  if (process.env.CV_PREVIEW)
-    await a.screenshot({ path: process.env.CV_PREVIEW + '/arena.png' })
   async function write(page, code) {
     await page.locator('.cm-content').click()
     await page.keyboard.press('ControlOrMeta+a')
@@ -109,18 +111,62 @@ try {
   }
   await write(
     b,
-    'class Main { public static void main(String[] args){System.out.println(-1);} }',
+    `class Main {
+  public static void main(
+      String[] args) {
+    System.out.println(-1);
+  }
+}`,
   )
+  assert.ok(await button(b, 'Submit').isEnabled())
+  await button(b, 'Run').click()
+  await b.getByText('0 / 2 examples passed').waitFor()
+  assert.equal(await b.locator('.sample-results tbody tr').count(), 2)
+  assert.ok(
+    await b
+      .locator('.sample-results')
+      .innerText()
+      .then((text) => text.includes('-1')),
+  )
+  assert.equal(await a.locator('.sample-results').count(), 0)
+  assert.ok(
+    await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  )
+  if (process.env.CV_PREVIEW) {
+    await b.evaluate(() => window.scrollTo(0, 0))
+    await b.screenshot({
+      path: process.env.CV_PREVIEW + '/mobile.png',
+      fullPage: true,
+    })
+  }
+  await write(
+    b,
+    'class Main { public static void main(String[] args){System.out.println(-2);} }',
+  )
+  assert.equal(await b.locator('.sample-results').count(), 0)
+  stage('Wrong sample output shown only to its author and cleared on edit')
   await button(b, 'Submit').click()
   await b.getByText('Wrong answer', { exact: true }).waitFor()
   stage('Rival received WRONG_ANSWER')
   assert.ok(solutions[title])
   await write(
     a,
-    'import java.util.*; public class Main { public static void main(String[] args){ Scanner in = new Scanner(System.in);' +
-      solutions[title] +
-      '}}',
+    `import java.util.*;
+
+public class Main {
+  public static void main(String[] args) {
+    Scanner in = new Scanner(System.in);${solutions[title]}
+  }
+}`,
   )
+  await button(a, 'Run').click()
+  await a.getByText('2 / 2 examples passed').waitFor()
+  assert.ok(await button(a, 'Submit').isEnabled())
+  assert.equal(await b.locator('.sample-results').count(), 0)
+  await b.getByText('Wrong answer', { exact: true }).waitFor()
+  stage('Passing both examples did not end the duel')
+  if (process.env.CV_PREVIEW)
+    await a.screenshot({ path: process.env.CV_PREVIEW + '/arena.png' })
   await a.reload()
   await a
     .locator('.cm-content')

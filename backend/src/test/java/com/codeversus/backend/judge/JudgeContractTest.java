@@ -29,6 +29,15 @@ class JudgeContractTest {
 	}
 
 	@Test
+	void previewsOnlyOrderedPublicExamples() {
+		long id = problems.findBySlug("pair-with-target-sum").orElseThrow().getId();
+		var job = jobs.samples(id, 1, "class Main {}").job();
+		assertThat(job.tests()).containsExactly(
+				new JavaJudge.TestInput("4 9\n2 7 11 15\n", "0 1\n"),
+				new JavaJudge.TestInput("3 6\n3 2 4\n", "1 2\n"));
+	}
+
+	@Test
 	void preparesPrivateCasesOnlyAndRedactsJob() {
 		long id = problems.findBySlug("pair-with-target-sum").orElseThrow().getId();
 		var submission = UUID.randomUUID();

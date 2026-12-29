@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.codeversus.backend.enums.ComparisonMode;
+import com.codeversus.backend.judge.JavaJudge.ExampleResult;
 import com.codeversus.backend.judge.JavaJudge.Verdict;
 
 /** Standalone child process. The Docker CLI is never mounted in the player environment. */
@@ -28,12 +29,23 @@ public final class DockerWorker {
 
 	private DockerWorker() {}
 
-	public static void main(String[] args) {
+	public static void main(String[] args) throws IOException {
+		List<ExampleResult> results = new ArrayList<>();
+		Verdict verdict;
 		try (var input = new DataInputStream(System.in)) {
-			System.out.println(evaluate(input));
+			verdict = evaluate(input, results);
 		} catch (Exception failure) {
-			System.err.println("Worker failure type " + failure.getClass().getSimpleName());
-			System.out.println(INFRASTRUCTURE_ERROR);
+			results.clear();
+			verdict = INFRASTRUCTURE_ERROR;
+		}
+		try (var out = new DataOutputStream(System.out)) {
+			out.writeUTF(verdict.name());
+			out.writeInt(results.size());
+			for (var result : results) {
+				out.writeUTF(result.verdict().name());
+				out.writeUTF(result.output());
+				out.writeBoolean(result.truncated());
+			}
 		}
 	}
 
@@ -45,7 +57,8 @@ public final class DockerWorker {
 		return bytes;
 	}
 
-	private static Verdict evaluate(DataInputStream in) throws Exception {
+	private static Verdict evaluate(DataInputStream in, List<ExampleResult> results) throws Exception {
+		boolean samples = in.readBoolean();
 		int time = in.readInt(), memory = in.readInt();
 		var mode = ComparisonMode.valueOf(in.readUTF());
 		byte[] source = read(in);
@@ -55,14 +68,24 @@ public final class DockerWorker {
 
 		var build = run(true, 384, 15000, source, new byte[0]);
 		if (build.verdict != null) return build.verdict;
+		Verdict overall = ACCEPTED;
 		for (int i = 0; i < count; i++) {
 			byte[] stdin = read(in);
 			String answer = new String(read(in), UTF_8);
 			var result = run(false, memory, time, build.stdout, stdin);
-			if (result.verdict != null) return result.verdict;
-			if (!OutputComparison.matches(mode, answer, new String(result.stdout, UTF_8))) return WRONG_ANSWER;
+			String actual = result.stdout == null ? "" : new String(result.stdout, UTF_8);
+			Verdict verdict = result.verdict;
+			if (verdict == null) verdict = OutputComparison.matches(mode, answer, actual) ? ACCEPTED : WRONG_ANSWER;
+			if (!samples) {
+				if (verdict != ACCEPTED) return verdict;
+				continue;
+			}
+			// Compare complete stdout before trimming the preview. No stderr or compiler output crosses the pipe.
+			int end = Math.min(4096, actual.length());
+			results.add(new ExampleResult(verdict, actual.substring(0, end), end < actual.length()));
+			if (overall == ACCEPTED || verdict == INFRASTRUCTURE_ERROR) overall = verdict;
 		}
-		return ACCEPTED;
+		return overall;
 	}
 
 	private record Result(Verdict verdict, byte[] stdout) {}

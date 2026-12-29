@@ -17,7 +17,7 @@ Challenge a friend to an eight-minute Java duel. Both players get the same probl
 1. Choose **Easy**, **Medium** or **Hard** and create an invitation. The link works once. The lobby expires 15 minutes after creation.
 2. Share the link with a friend. On one computer, use a separate browser profile or a private window for the second player. Two regular tabs share the same guest cookie.
 3. Both players click **Ready up**. After a three-second countdown the problem appears and the 480-second server clock starts.
-4. Write a Java 25 class named `Main`. Read standard input and print just the answer. Submit as many attempts as time permits, with one attempt in flight per player.
+4. Write a Java 25 class named `Main`. Read standard input and print just the answer. **Run** checks both public examples and shows expected and actual output only to you. Editing clears those results. **Submit** sends the solution straight to the judging cases, even if you skipped Run. Only Submit can win a match.
 5. The earliest submission that passes every judging case wins. A submission must reach the server and be recorded strictly before the deadline. The judge can finish later. If neither player solves the problem, the duel ends in a draw.
 
 Disconnects leave the clock running. Reload the same tab to recover the editor draft and current match state. A forfeit awards the other player the win immediately.
@@ -121,6 +121,7 @@ All paths below start with `/api/v1`. Send JSON and the header `X-CodeVersus: 1`
 | GET | `/duels/active`, `/duels/{id}` | Recover the current duel or read a member-specific snapshot. |
 | POST | `/duels/{id}/ready` | Mark your seat ready. Retries preserve the original countdown. |
 | POST | `/duels/{id}/cancel` | Close the room before countdown. |
+| POST | `/duels/{id}/run` | Check `source` against the pinned public examples during play. Returns per-example verdicts and bounded output. No submission receipt is created. |
 | POST | `/duels/{id}/submit` | Send a UUID `requestId` and UTF-8 `source` up to 64 KiB. Reuse the ID for retries. |
 | POST | `/duels/{id}/forfeit` | Concede an ongoing match. |
 | POST | `/duels/{id}/ticket` | Obtain a single-use socket ticket valid for 30 seconds. |
@@ -142,11 +143,11 @@ export DB_URL=jdbc:postgresql://127.0.0.1:5432/codeversus_test
 
 The second Maven command includes the Docker verdict and reference tests. For the upgrade path, use another empty test database, run `SPRING_FLYWAY_TARGET=8 ./mvnw -B -Dtest=BackendApplicationTests test` inside `backend/`, then run verification without the target.
 
-With the local judge and both servers running, execute `node frontend/tests/duel.mjs` from the repository root. The test creates a real match with two independent Chrome contexts and checks outsider access, wrong answers, draft recovery, the server clock and a persistent winner.
+With the local judge and both servers running, execute `node frontend/tests/duel.mjs` from the repository root. The test creates a real match with two independent Chrome contexts and checks outsider access, sample output, direct submission, wrong answers, draft recovery, the server clock and a persistent winner.
 
 | Local V1 check | Observed result |
 | --- | --- |
-| Backend including Docker checks | 61 passed, zero failures or skips |
+| Backend including Docker checks | 67 passed, zero failures or skips |
 | Flyway | Fresh install through V9 and upgrade from V8 passed |
 | Reference solutions | All 12 passed inside the worker, including maximum-size inputs |
 | Frontend | Four tests passed, TypeScript and Vite production build passed |

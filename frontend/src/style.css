@@ -454,6 +454,68 @@ pre {
   width: auto;
   padding: 12px 22px;
 }
+.submit .run {
+  margin-left: auto;
+  color: var(--green);
+  background: #55e4b711;
+  border: 1px solid #55e4b757;
+  border-radius: 10px;
+}
+.sample-results {
+  padding: 12px 20px 6px;
+  border-block: 1px solid var(--line);
+  max-height: 38%;
+  overflow: auto;
+  font-size: 14px;
+}
+.sample-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.sample-results table {
+  width: 100%;
+  text-align: left;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.sample-results th,
+.sample-results td {
+  padding: 5px 6px 5px 0;
+  overflow-wrap: anywhere;
+}
+.sample-results thead {
+  color: var(--muted);
+  font-size: 13px;
+}
+.sample-results pre {
+  font-size: 13px;
+  max-height: 6em;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 9px;
+}
+.failed {
+  color: #ff9f98;
+}
+@media (max-width: 990px) {
+  .submit {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+  .submit span {
+    flex-basis: 100%;
+  }
+  .submit button {
+    flex: 1;
+    padding: 10px;
+  }
+  .sample-results {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+}
 @media (max-width: 970px) {
   .home {
     gap: 4%;

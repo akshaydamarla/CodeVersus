@@ -10,6 +10,7 @@ import {
   Flag,
   Link2,
   LockKeyhole,
+  Play,
   Swords,
   Trophy,
   X,
@@ -24,6 +25,7 @@ import {
   type Difficulty,
   type Duel,
   type Problem,
+  type SampleRun,
 } from './api'
 import { Knight, Players } from './Players'
 import '@fontsource-variable/space-grotesk/index.css'
@@ -422,7 +424,9 @@ function App() {
         </p>
         <p>
           Write a Java 25 class named Main. Read stdin and print only the
-          answer. The earliest submission that passes every private test wins.
+          answer. Run checks the public examples without scoring. Submit goes
+          straight to private tests, even if you skip Run. The earliest passing
+          submission wins.
         </p>
         <p>
           The clock keeps running if you disconnect. Submissions received before
@@ -470,10 +474,36 @@ function Arena({
 }) {
   const key = 'cv-draft-' + duel.id
   const code = useRef(sessionStorage.getItem(key) ?? problem.starterCode)
+  const [report, setReport] = useState<SampleRun | null>(null)
+  const [running, setRunning] = useState(false)
+  const version = useRef(0)
+  const clearReport = () => {
+    version.current++
+    setReport(null)
+  }
   const save = (s: string) => {
+    clearReport()
     code.current = s
     sessionStorage.setItem(key, s)
   }
+  async function run() {
+    const started = version.current
+    setRunning(true)
+    setReport(null)
+    try {
+      const result = await api<SampleRun>('/' + duel.id + '/run', {
+        source: code.current,
+      })
+      if (started === version.current) setReport(result)
+    } catch {
+      if (started === version.current)
+        setReport({ verdict: 'RUN_UNAVAILABLE', examples: [] })
+    } finally {
+      setRunning(false)
+    }
+  }
+  const disabled = !seconds || busy || duel.judging
+  const canRun = problem.samples.length > 0 && !running && !disabled
   return (
     <main className="arena">
       <div className="bar">
@@ -520,6 +550,13 @@ function Arena({
         <Suspense fallback={<p>Opening editor…</p>}>
           <Editor initial={code.current} save={save} />
         </Suspense>
+        {report && (
+          <SampleResults
+            report={report}
+            problem={problem}
+            close={clearReport}
+          />
+        )}
         <div className="submit">
           <span role="status">
             {duel.phase === 'RESOLVING'
@@ -530,20 +567,96 @@ function Arena({
                   ? 'Judge unavailable. Retry shortly.'
                   : duel.lastVerdict
                     ? title(duel.lastVerdict)
-                    : 'Read stdin · Print stdout'}
+                    : 'Run checks examples only'}
           </span>
           <button
+            className="run"
+            disabled={!canRun}
+            onClick={run}
+            title="Check public examples without submitting"
+          >
+            <Play size={16} /> {running ? 'Running…' : 'Run'}
+          </button>
+          <button
             className="primary"
-            disabled={!seconds || busy || duel.judging}
-            onClick={() =>
-              submit({ source: code.current, requestId: crypto.randomUUID() })
-            }
+            disabled={disabled}
+            onClick={() => {
+              clearReport()
+              void submit({
+                source: code.current,
+                requestId: crypto.randomUUID(),
+              })
+            }}
           >
             Submit <ArrowRight />
           </button>
         </div>
       </section>
     </main>
+  )
+}
+
+function SampleResults({
+  report,
+  problem,
+  close,
+}: {
+  report: SampleRun
+  problem: Problem
+  close: () => void
+}) {
+  const passed = report.examples.filter((e) => e.verdict === 'ACCEPTED').length
+  const unavailable = ['INFRASTRUCTURE_ERROR', 'RUN_UNAVAILABLE'].includes(
+    report.verdict,
+  )
+  return (
+    <section className="sample-results" aria-label="Example results">
+      <div className="sample-heading">
+        <strong
+          role="status"
+          className={report.verdict === 'ACCEPTED' ? 'on' : 'failed'}
+        >
+          {unavailable
+            ? 'Run unavailable. Try again.'
+            : report.examples.length
+              ? passed + ' / ' + report.examples.length + ' examples passed'
+              : title(report.verdict)}
+        </strong>
+        <button aria-label="Close results" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {report.examples.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Example</th>
+              <th>Expected</th>
+              <th>Your output</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.examples.map((result, i) => {
+              const ok = result.verdict === 'ACCEPTED'
+              return (
+                <tr key={i}>
+                  <th scope="row" className={ok ? 'on' : 'failed'}>
+                    {i + 1} · {ok ? 'Passed' : title(result.verdict)}
+                  </th>
+                  <td>
+                    <pre>{problem.samples[i].output}</pre>
+                  </td>
+                  <td>
+                    <pre>{result.output || 'No output'}</pre>
+                    {result.truncated && 'Preview truncated'}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
   )
 }
 

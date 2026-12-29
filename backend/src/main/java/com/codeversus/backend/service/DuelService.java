@@ -106,18 +106,34 @@ public class DuelService {
 		return duels.active(player).map(id -> snapshot(id, player)).orElse(null);
 	}
 
-	public Duel receive(UUID id, String player, UUID request, String source) {
-		if (request == null || source == null || source.isBlank()
+	private void validateSource(String source) {
+		if (source == null || source.isBlank()
 				|| source.getBytes(StandardCharsets.UTF_8).length > JavaJudge.MAX_SOURCE_BYTES) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Supply a request ID and up to 64 KiB of Java");
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Supply up to 64 KiB of Java");
 		}
+	}
+
+	private void requirePlaying(Duel duel, Instant now) {
+		if (duel.outcome() != null || duel.startsAt() == null || now.isBefore(duel.startsAt())
+				|| !now.isBefore(duel.deadline())) throw conflict("Submissions are closed");
+	}
+
+	public Duel forSamples(UUID id, String player, String source) {
+		validateSource(source);
+		var duel = authorized(id, player);
+		requirePlaying(duel, clock.now());
+		return duel;
+	}
+
+	public Duel receive(UUID id, String player, UUID request, String source) {
+		if (request == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Supply a request ID");
+		validateSource(source);
 		var duel = authorized(id, player);
 		int seat = duel.seat(player);
 		var previous = receipts.ordered(id).stream().filter(r -> r.seat() == seat).toList();
 		if (previous.stream().anyMatch(r -> request.equals(r.requestId()))) return null;
 		Instant now = clock.now();
-		if (duel.outcome() != null || duel.startsAt() == null || now.isBefore(duel.startsAt())
-				|| !now.isBefore(duel.deadline())) throw conflict("Submissions are closed");
+		requirePlaying(duel, now);
 		if (previous.stream().anyMatch(r -> r.verdict() == null)) throw conflict("Already judging");
 		receipts.insert(id, seat, request, now);
 		changed(id);

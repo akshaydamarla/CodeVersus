@@ -9,7 +9,7 @@ import com.codeversus.backend.enums.ComparisonMode;
 
 /**
  * Internal boundary. Only a trusted worker may compile and run Main, inside
- * isolation. Never serialize a job, diagnostics or player streams to clients.
+ * isolation. Only public examples may return bounded output to their author.
  */
 public interface JavaJudge {
 	int MAX_SOURCE_BYTES = 65536;
@@ -44,4 +44,20 @@ public interface JavaJudge {
 
 	/** Compile once, run each private case independently. Infrastructure errors never imply a loss. */
 	Verdict evaluate(Job job);
+
+	record ExampleResult(Verdict verdict, String output, boolean truncated) {
+		@Override public String toString() { return "ExampleResult[" + verdict + "]"; }
+	}
+
+	record Report(Verdict verdict, List<ExampleResult> examples) {
+		public Report {
+			examples = List.copyOf(examples);
+		}
+
+		static Report failure() {
+			return new Report(Verdict.INFRASTRUCTURE_ERROR, List.of());
+		}
+	}
+
+	Report runSamples(JudgeJobs.SampleJob samples);
 }

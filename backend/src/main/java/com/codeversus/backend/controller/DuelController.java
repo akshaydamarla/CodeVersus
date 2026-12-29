@@ -9,6 +9,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.*;
 
 import com.codeversus.backend.dto.DuelSnapshot;
+import com.codeversus.backend.dto.SampleRunResponse;
 import com.codeversus.backend.enums.Difficulty;
 import com.codeversus.backend.service.DuelService;
 import com.codeversus.backend.service.GuestTokens;
@@ -30,6 +31,9 @@ public class DuelController {
 	}
 
 	public record Create(Difficulty difficulty) {}
+	public record SampleRun(String source) {
+		@Override public String toString() { return "SampleRun[private]"; }
+	}
 	public record Submission(UUID requestId, String source) {
 		@Override public String toString() { return "Submission[private]"; }
 	}
@@ -66,6 +70,12 @@ public class DuelController {
 	@GetMapping("/active")
 	public DuelSnapshot active(@CookieValue(COOKIE) String token) {
 		return duels.active(GuestTokens.hash(token));
+	}
+
+	@PostMapping(value = "/{id}/run", headers = "X-CodeVersus=1")
+	public SampleRunResponse run(@CookieValue(COOKIE) String token, @PathVariable UUID id,
+			@RequestBody SampleRun body) {
+		return submissions.run(id, GuestTokens.hash(token), body.source());
 	}
 
 	@PostMapping(value = "/{id}/submit", headers = "X-CodeVersus=1")

@@ -7,6 +7,10 @@ export interface Problem {
   statementMarkdown: string
   starterCode: string
 }
+export interface SampleRun {
+  verdict: string
+  examples: { verdict: string; output: string; truncated: boolean }[]
+}
 export interface Duel {
   id: string
   phase: string

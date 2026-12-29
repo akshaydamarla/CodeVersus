@@ -2,6 +2,8 @@ package com.codeversus.backend.service;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.any;
 
 import java.time.Instant;
 import java.util.List;
@@ -18,11 +20,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.codeversus.backend.enums.Difficulty;
+import com.codeversus.backend.judge.JavaJudge;
 import com.codeversus.backend.judge.JavaJudge.Verdict;
 
 @SpringBootTest
 class DuelIntegrationTest {
 	@Autowired DuelService service;
+	@Autowired SubmissionService submissions;
+	@MockitoBean JavaJudge judge;
 	@Autowired JdbcTemplate db;
 	@MockitoBean ServerTime clock;
 	private final Instant now = Instant.parse("2026-05-10T08:00:00Z");
@@ -116,6 +121,39 @@ class DuelIntegrationTest {
 				.isInstanceOf(ResponseStatusException.class);
 		when(clock.now()).thenReturn(now.plusSeconds(3));
 		return id;
+	}
+
+	@Test
+	void sampleRunsCannotScoreOrChangeEitherSnapshot() {
+		var id = play();
+		var mine = service.snapshot(id, host);
+		var theirs = service.snapshot(id, guest);
+		var result = new JavaJudge.ExampleResult(Verdict.ACCEPTED, "only-for-the-author", false);
+		when(judge.runSamples(any())).thenReturn(new JavaJudge.Report(Verdict.ACCEPTED, List.of(result, result)));
+		var response = submissions.run(id, host, "class Main {}");
+		assertThat(response.examples()).hasSize(2);
+		assertThat(response.examples().getFirst().output()).isEqualTo("only-for-the-author");
+		assertThat(service.snapshot(id, host)).isEqualTo(mine);
+		assertThat(service.snapshot(id, guest)).isEqualTo(theirs);
+		assertThat(db.queryForObject("select count(*) from duel_receipts where duel_id=?", Integer.class, id)).isZero();
+	}
+
+	@Test
+	void invalidRunsNeverReachTheWorker() {
+		var invite = service.create(host, Difficulty.EASY);
+		var id = invite.duel().id();
+		assertThatThrownBy(() -> submissions.run(id, host, "source")).isInstanceOf(ResponseStatusException.class);
+		service.join(guest, invite.token());
+		service.ready(id, host);
+		service.ready(id, guest);
+		assertThatThrownBy(() -> submissions.run(id, guest, "source")).isInstanceOf(ResponseStatusException.class);
+		when(clock.now()).thenReturn(now.plusSeconds(3));
+		assertThatThrownBy(() -> submissions.run(id, third, "source")).isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> submissions.run(id, host, " ")).isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> submissions.run(id, host, "é".repeat(33000))).isInstanceOf(ResponseStatusException.class);
+		when(clock.now()).thenReturn(now.plusSeconds(483));
+		assertThatThrownBy(() -> submissions.run(id, host, "source")).isInstanceOf(ResponseStatusException.class);
+		verifyNoInteractions(judge);
 	}
 
 	@Test
