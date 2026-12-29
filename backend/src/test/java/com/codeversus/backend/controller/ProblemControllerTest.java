@@ -35,6 +35,7 @@ public class ProblemControllerTest {
 		Problem problem = new Problem(1L, "Pair With Target Sum", "pair-with-target-sum",
                 Difficulty.EASY, List.of("array", "hash-map"), "CODEVERSUS", null, true);
 		
+		problem.setStatementMarkdown("Statement for a separate detail response.");
 		given(problemService.getProblemById(1L)).willReturn(problem);
 		
 		mocMvc.perform(get("/api/v1/problems/1"))
@@ -43,7 +44,8 @@ public class ProblemControllerTest {
 		.andExpect(jsonPath("$.title").value("Pair With Target Sum"))
         .andExpect(jsonPath("$.difficulty").value("EASY"))
         .andExpect(jsonPath("$.enabled").doesNotExist())
-        .andExpect(jsonPath("$.source").doesNotExist());
+        .andExpect(jsonPath("$.source").doesNotExist())
+        .andExpect(jsonPath("$.statementMarkdown").doesNotExist());
 	}
 	
 	 @Test

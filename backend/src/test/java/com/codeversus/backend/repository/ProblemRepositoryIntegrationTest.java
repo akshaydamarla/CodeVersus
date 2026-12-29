@@ -29,6 +29,15 @@ public class ProblemRepositoryIntegrationTest {
 	}
 	
 	@Test
+	void findBySlug_readsSeededPairStatement() {
+		Problem problem = repository.findBySlug("pair-with-target-sum").orElseThrow();
+
+		assertThat(problem.getStatementMarkdown())
+				.isNotBlank()
+				.contains("## Input", "## Output", "## Constraints", "i < j");
+	}
+
+	@Test
 	void findByEnabledTrue_excludesDisabledProblems() {
 		repository.save(newProblem("it-enabled", Difficulty.EASY, true));
 		repository.save(newProblem("it-disabled", Difficulty.EASY, false));
