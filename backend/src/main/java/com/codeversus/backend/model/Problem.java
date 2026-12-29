@@ -7,6 +7,7 @@ import org.hibernate.type.SqlTypes;
 
 import com.codeversus.backend.enums.Difficulty;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -30,6 +31,8 @@ public class Problem {
 	private String source;
 	private String referenceUrl;
 	private Boolean enabled;
+	@Column(name = "statement_markdown", columnDefinition = "text")
+	private String statementMarkdown;
 	
 	protected Problem() {
 		
@@ -93,8 +96,10 @@ public class Problem {
 	public void setEnabled(Boolean enabled) {
 		this.enabled = enabled;
 	}
-	
-	
-	
-
+	public String getStatementMarkdown() {
+		return statementMarkdown;
+	}
+	public void setStatementMarkdown(String statementMarkdown) {
+		this.statementMarkdown = statementMarkdown;
+	}
 }

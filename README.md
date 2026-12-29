@@ -1,191 +1,168 @@
-# ⚔️ CodeVersus
+# CodeVersus
 
 [![Backend CI](https://github.com/akshaydamarla/CodeVersus/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/akshaydamarla/CodeVersus/actions/workflows/backend-ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Frontend CI](https://github.com/akshaydamarla/CodeVersus/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/akshaydamarla/CodeVersus/actions/workflows/frontend-ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A real-time 1v1 coding duel platform for DSA practice. Two players get the same
-problem and race to solve it before the timer runs out. The first version focuses
-on **private matches**: create a room, share an invite link with a friend, and
-duel in Java.
+Challenge a friend to an eight-minute Java duel. Both players get the same problem, write their own solution and race to pass every judging case. No account is required.
 
-> **Status: early development.** The backend foundation and the problem catalog
-> work today. The judge, matches, and frontend are still being built. See the
-> [roadmap](#roadmap).
+**V1 runs locally.** The API, editor, private matches and Docker judge have been tested together. There is no hosted game yet. The [deployment plan](docs/deployment.md) covers Vercel, Render, Neon and the separate worker needed for a hosted beta.
 
-## How a duel will work
+![Create a private Java duel and choose a difficulty](docs/screenshots/home.png)
 
-1. Create a private match and share the invite link.
-2. Your friend joins as a guest, and both players mark themselves ready.
-3. Both players see the same problem and have **8 minutes** to solve it.
-4. Submissions run in an isolated judge against hidden test cases.
-5. The first Accepted submission wins. If nobody solves it, the match is a draw.
+[Local setup](#local-setup) · [How to play](#how-to-play) · [Architecture](#architecture) · [API](#api) · [Verification](#verification) · [Roadmap](#roadmap)
 
-The server owns the clock and decides the winner, so the browser is never trusted.
+## How to play
 
-## What works today
+1. Choose **Easy**, **Medium** or **Hard** and create an invitation. The link works once. The lobby expires 15 minutes after creation.
+2. Share the link with a friend. On one computer, use a separate browser profile or a private window for the second player. Two regular tabs share the same guest cookie.
+3. Both players click **Ready up**. After a three-second countdown the problem appears and the 480-second server clock starts.
+4. Write a Java 25 class named `Main`. Read standard input and print just the answer. **Run** checks both public examples and shows expected and actual output only to you. Editing clears those results. **Submit** sends the solution straight to the judging cases, even if you skipped Run. Only Submit can win a match.
+5. The earliest submission that passes every judging case wins. A submission must reach the server and be recorded strictly before the deadline. The judge can finish later. If neither player solves the problem, the duel ends in a draw.
 
-- Spring Boot REST API serving a problem catalog from PostgreSQL
-- Versioned database schema with Flyway migrations
-- A data model for problems, versioned test suites, and test cases
-- One seeded problem with a full test suite and statement
-- Consistent JSON error responses
-- Unit, web-layer, and integration tests (the integration tests run against real PostgreSQL)
-- GitHub Actions CI that builds and tests every pull request
+Disconnects leave the clock running. Reload the same tab to recover the editor draft and current match state. A forfeit awards the other player the win immediately.
 
-## Tech stack
+![First Beacon problem and Java editor in a live local match](docs/screenshots/arena.png)
 
-| Layer     | Technology                                              |
-| --------- | ------------------------------------------------------- |
-| Backend   | Java 25, Spring Boot 4.1, Spring Data JPA / Hibernate   |
-| Database  | PostgreSQL 15, Flyway migrations                        |
-| Testing   | JUnit 5, Mockito, MockMvc, AssertJ                      |
-| CI        | GitHub Actions (with a PostgreSQL service container)    |
-| Planned   | React + TypeScript, WebSockets, an isolated judge       |
+<details>
+<summary>Mobile arena at 390 pixels wide</summary>
 
-## Getting started
+<img src="docs/screenshots/mobile.png" alt="Stacked problem statement and Java editor on mobile" width="320">
 
-### Prerequisites
+</details>
 
-- JDK 25 or newer (the project includes the Maven wrapper)
-- PostgreSQL 15 or newer, running locally
+## Architecture
 
-### 1. Create the database
-
-Run these in `psql` or pgAdmin, one statement at a time:
-
-```sql
-CREATE USER codeversus WITH PASSWORD 'codeversus';
-CREATE DATABASE codeversus OWNER codeversus;
+```mermaid
+flowchart LR
+    A[Host browser] <-->|HTTP and WebSocket| API[Spring Boot]
+    B[Guest browser] <-->|HTTP and WebSocket| API
+    API <-->|Row locks and receipts| DB[(PostgreSQL)]
+    API <-->|Job and verdict over pipes| W[Local Java worker]
+    W --> C[Disposable compiler container]
+    W --> R[Fresh container per case]
 ```
 
-### 2. Run the backend
+| Layer | Technology and responsibility |
+| --- | --- |
+| [Frontend](frontend/src) | React 19, TypeScript, Vite and CodeMirror 6. Invitation, lobby, countdown, editor, verdicts and results. |
+| [Backend](backend/src/main/java/com/codeversus/backend) | Java 25, Spring Boot 4.1, Spring MVC and WebSockets. Controllers expose DTOs. Services enforce match rules. |
+| [Persistence](backend/src/main/resources/db/migration) | PostgreSQL 15, Flyway V1–V9, Spring Data JPA and JDBC. Each duel pins a problem and suite version. |
+| [Local judge](docs/judge.md) | A separate Java process starts a nonroot Docker compiler and one fresh runtime per case. Network access is disabled. CPU, memory, processes, time, scratch space and output are bounded. |
+| [Tests](backend/src/test/java/com/codeversus/backend) | JUnit, AssertJ, Mockito, MockMvc, real PostgreSQL, Node’s test runner and Playwright with Chrome. |
 
-```bash
+**Fairness.** A database constraint reserves one active seat per guest. The API takes a match row lock to record submission order and to finalize a result. Judging runs outside the lock. A later accepted solution waits for earlier verdicts. A stalled receipt becomes an infrastructure error after 120 seconds when the server next resolves the match.
+
+**Privacy.** The database stores invitation hashes and submission receipts. Guest snapshots contain only that guest's verdict, shared problem data and match state. A WebSocket event prompts a fresh authorized read. Source, raw compiler messages and judging streams stay out of responses.
+
+**Catalog.** A fresh database has 14 enabled catalog entries. Twelve are playable, four at each difficulty. Each playable suite has two public examples and four judging cases. The remaining placeholders stay browsable. The API hides judging cases, but seed data in this repository is readable by anyone with repository access. Use separate confidential cases before running a public competition.
+
+## Local setup
+
+Install JDK 25, PostgreSQL 15, Node.js 24 with npm, and Docker with Linux containers. Use Chrome for the optional browser test. The Maven wrapper is included. Run the following shell commands from the repository root in a POSIX shell.
+
+### 1. Configure PostgreSQL
+
+Use a dedicated database owned by your local application role. If that role is already configured for the PostgreSQL command-line tools and the database does not exist, create it with `createdb codeversus_dev`. Create a separate `codeversus_test` database for automated tests.
+
+Configure the database role through your local environment or secret manager. Keep credentials out of the repository and shell history. The examples below assume PostgreSQL listens on port 5432. Flyway applies the migrations automatically on startup.
+
+| Variable | Where to set it | Purpose |
+| --- | --- | --- |
+| `DB_URL` | Spring Boot | PostgreSQL JDBC URL. Use a direct Neon connection with TLS for a future hosted API. |
+| `DB_USERNAME`, `DB_PASSWORD` | Spring Boot only | Database role and password. The password can be omitted if local PostgreSQL permits passwordless access. |
+| `PORT` | Spring Boot | HTTP port. Defaults to 8080. Render provides its own value. |
+| `CODEVERSUS_LOCAL_JUDGE` | Local Spring Boot only | Set to `true` to run the development worker. Leave disabled on Render. |
+| `CODEVERSUS_CLIENT_ORIGIN` | Future Render API | Exact HTTPS origin of the Vercel frontend for WebSockets. |
+| `VITE_WS_ORIGIN` | Future Vercel build | Public Render WebSocket origin, such as `wss://example.onrender.com`, without a trailing slash. [Vercel configuration](frontend/vercel.ts) derives the HTTPS API rewrite from the same host. |
+
+Spring's standard `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` overrides also work. Keep database credentials off Vercel. Leave both hosted origins unset for local development.
+
+### 2. Start the API and local judge
+
+Start Docker, then run
+
+```sh
+docker pull eclipse-temurin@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
 cd backend
+export DB_URL=jdbc:postgresql://127.0.0.1:5432/codeversus_dev
+export CODEVERSUS_LOCAL_JUDGE=true
+export SERVER_ADDRESS=127.0.0.1
+export SERVER_PORT=8080
 ./mvnw spring-boot:run
 ```
 
-Flyway creates the schema and seed data on startup. The API runs on
-`http://localhost:8080`.
+Check [API health](http://127.0.0.1:8080/api/v1/health) and the [catalog](http://127.0.0.1:8080/api/v1/problems). The worker launches on demand from `backend/target/classes`. Keep Docker running. A disabled or unavailable judge returns `INFRASTRUCTURE_ERROR`. Only enable this adapter for private local testing.
 
-### 3. Try it
+### 3. Start the client
 
-```
-GET /api/v1/problems
-GET /api/v1/problems?difficulty=EASY
-GET /api/v1/problems/{id}
-```
+In another terminal run
 
-Example problem in the list response:
-
-```json
-{
-  "id": 1,
-  "title": "Pair With Target Sum",
-  "slug": "pair-with-target-sum",
-  "difficulty": "EASY",
-  "topics": ["array", "hash-map"],
-  "referenceUrl": null
-}
+```sh
+cd frontend
+npm ci
+npm run dev -- --strictPort
 ```
 
-Every error uses the same shape:
+Open [CodeVersus on port 5173](http://127.0.0.1:5173/). Vite proxies HTTP and WebSocket requests to the local API. Use the same hostname in both browser profiles so the invitation and guest sessions work consistently.
 
-```json
-{
-  "timestamp": "2026-12-21T09:30:00Z",
-  "status": 404,
-  "error": "Not Found",
-  "message": "Problem not found with id: 99"
-}
+## API
+
+All paths below start with `/api/v1`. Send JSON and the header `X-CodeVersus: 1` with duel mutations. Retain the HttpOnly guest cookie in the same browser profile.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/health` | Service status. Check the catalog separately to exercise PostgreSQL. |
+| GET | `/problems` | Enabled summaries. Optionally filter with `?difficulty=EASY`, `MEDIUM` or `HARD`. |
+| GET | `/problems/{id}` | Numeric ID lookup. Adds `statementMarkdown`, ordered `samples` and Java `starterCode`. |
+| POST | `/duels/guest` | Establish a guest cookie. Returns 204. |
+| POST | `/duels` | Create a room with a `difficulty`. Returns the snapshot and a single-use invitation token. |
+| POST | `/duels/join` | Redeem the invitation with its `token`. |
+| GET | `/duels/active`, `/duels/{id}` | Recover the current duel or read a member-specific snapshot. |
+| POST | `/duels/{id}/ready` | Mark your seat ready. Retries preserve the original countdown. |
+| POST | `/duels/{id}/cancel` | Close the room before countdown. |
+| POST | `/duels/{id}/run` | Check `source` against the pinned public examples during play. Returns per-example verdicts and bounded output. No submission receipt is created. |
+| POST | `/duels/{id}/submit` | Send a UUID `requestId` and UTF-8 `source` up to 64 KiB. Reuse the ID for retries. |
+| POST | `/duels/{id}/forfeit` | Concede an ongoing match. |
+| POST | `/duels/{id}/ticket` | Obtain a single-use socket ticket valid for 30 seconds. |
+
+Connect to `ws://127.0.0.1:5173/api/v1/events` and send the ticket as the first text message within ten seconds. Each `refresh` message prompts a new snapshot request. Reconnect with a fresh ticket after a disconnect.
+
+Malformed IDs return 400. Missing problems and unauthorized room lookups return 404. Conflicting match actions return 409. API errors include `timestamp`, `status`, `error` and `message`.
+
+## Verification
+
+Run the build in a separate checkout or stop the local application first. Maven clean removes the compiled classes that the live judge needs. Use a dedicated test database because integration tests insert synthetic matches.
+
+```sh
+export DB_URL=jdbc:postgresql://127.0.0.1:5432/codeversus_test
+(cd backend && ./mvnw -B clean verify)
+(cd backend && ./mvnw -B clean verify '-Dtest=*Test,*Tests,*IT')
+(cd frontend && npm ci && npm test && npm run build)
 ```
 
-### 4. Run the tests
+The second Maven command includes the Docker verdict and reference tests. For the upgrade path, use another empty test database, run `SPRING_FLYWAY_TARGET=8 ./mvnw -B -Dtest=BackendApplicationTests test` inside `backend/`, then run verification without the target.
 
-```bash
-cd backend
-./mvnw test
-```
+With the local judge and both servers running, execute `node frontend/tests/duel.mjs` from the repository root. The test creates a real match with two independent Chrome contexts and checks outsider access, sample output, direct submission, wrong answers, draft recovery, the server clock and a persistent winner.
 
-The integration tests use your real local PostgreSQL, so keep it running.
+| Local V1 check | Observed result |
+| --- | --- |
+| Backend including Docker checks | 67 passed, zero failures or skips |
+| Flyway | Fresh install through V9 and upgrade from V8 passed |
+| Reference solutions | All 12 passed inside the worker, including maximum-size inputs |
+| Frontend | Four tests passed, TypeScript and Vite production build passed |
+| Browser duel | Two independent guests, wrong answer, refresh recovery, accepted solution and one winner |
 
-### Configuration
-
-The defaults match the local setup above. Override them with environment variables:
-
-| Variable      | Default                                    |
-| ------------- | ------------------------------------------ |
-| `DB_URL`      | `jdbc:postgresql://localhost:5432/codeversus` |
-| `DB_USERNAME` | `codeversus`                               |
-| `DB_PASSWORD` | `codeversus`                               |
-| `PORT`        | `8080`                                     |
-
-## Data model
-
-```
-problems ──< problem_test_suites ──< problem_test_cases
-```
-
-- A **problem** has a title, slug, difficulty, topics, and a Markdown statement.
-- A **test suite** is a versioned set of checks for one problem, with time and
-  memory limits and an output comparison mode. A partial unique index guarantees at
-  most one `ACTIVE` suite per problem.
-- A **test case** is an input and an expected output, marked as a visible sample or
-  a hidden case.
-
-A match will record the suite version it was judged with, so fixing a test later
-never changes the meaning of a finished match.
-
-## Design decisions
-
-- **Flyway owns the schema.** Hibernate only validates it (`ddl-auto=validate`), so
-  an entity that drifts from the tables stops the app at startup.
-- **DTOs separate the API from the database model.** Internal fields never leak.
-- **One error format.** Client mistakes get specific messages. Unexpected errors are
-  logged server-side and never exposed to clients.
-- **Judging with stdin/stdout programs.** One runner can serve every language, and
-  adding a problem means adding test data, not code.
-- **Original problems only.** No scraped content and no dependency on third-party
-  problem services.
-
-## Project structure
-
-```
-backend/
-  src/main/java/com/codeversus/backend/
-    controller/   REST endpoints
-    service/      business logic
-    repository/   Spring Data JPA repositories
-    model/        JPA entities
-    dto/          API response types
-    exception/    centralized error handling
-    enums/        shared enums
-  src/main/resources/db/migration/   Flyway migrations
-.github/workflows/                   CI
-```
+GitHub Actions runs `build-and-test` and `frontend-build-and-test` on pull requests into `main` and pushes to `main`. The backend job creates a disposable PostgreSQL 15 instance with a fresh password and runs the Docker tests. The frontend job installs locked dependencies, runs the Node tests and builds the production assets. The two-browser check runs separately on a live local stack. The table reports local results only.
 
 ## Roadmap
 
-**Done**
-- [x] Spring Boot backend with PostgreSQL and Flyway
-- [x] Problem catalog API with difficulty filter
-- [x] Versioned test suites and test cases, with one seeded suite
-- [x] Consistent error handling, DTOs, and environment-based configuration
-- [x] Unit, web-layer, and integration tests, plus CI
-
-**Next**
-- [ ] Problem detail endpoint (statement, sample cases, Java skeleton)
-- [ ] Judge service for Java submissions, with isolated execution
-- [ ] Guest players
-- [ ] Private matches with invite links
-- [ ] Real-time match events (WebSockets), server-controlled 8-minute timer, single winner
-- [ ] React frontend
-- [ ] Deployment (Render and Neon)
-
-**Later**
-- [ ] Public matchmaking
-- [ ] More languages
-- [ ] Accounts and rankings
+- [x] Versioned problem catalog and twelve playable problems
+- [x] Private guest duels, Java judging, live updates and reconnect recovery
+- [x] Desktop and mobile layouts with a Java editor
+- [ ] Provision confidential competition cases and validate an isolated hosted judge
+- [ ] Verify quotas, cold starts, abuse controls and recovery on the proposed free tiers
+- [ ] Deploy a private beta after review and approval
 
 ## License
 
