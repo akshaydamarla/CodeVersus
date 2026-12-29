@@ -89,7 +89,28 @@ Example problem in the list response:
 }
 ```
 
-Every error uses the same shape:
+Use an ID from the list to call `GET /api/v1/problems/{id}`. The detail
+response keeps the summary fields and adds three fields.
+
+| Field | Contents |
+| --- | --- |
+| `statementMarkdown` | Markdown text or `null` for an unfinished problem |
+| `samples` | Ordered public examples from the active suite, each with `input` and `output` |
+| `starterCode` | A Java `Main` class with an empty `main` method |
+
+An enabled problem with no active suite returns an empty sample array. A missing
+or disabled problem returns 404. The list endpoint still returns summaries only.
+
+For Pair With Target Sum, the sample array is
+
+```json
+[
+  {"input": "4 9\n2 7 11 15\n", "output": "0 1\n"},
+  {"input": "3 6\n3 2 4\n", "output": "1 2\n"}
+]
+```
+
+Every error uses the same shape.
 
 ```json
 {
@@ -169,12 +190,12 @@ backend/
 **Done**
 - [x] Spring Boot backend with PostgreSQL and Flyway
 - [x] Problem catalog API with difficulty filter
+- [x] Problem detail endpoint with a statement, sample cases and Java skeleton
 - [x] Versioned test suites and test cases, with one seeded suite
 - [x] Consistent error handling, DTOs, and environment-based configuration
 - [x] Unit, web-layer, and integration tests, plus CI
 
 **Next**
-- [ ] Problem detail endpoint (statement, sample cases, Java skeleton)
 - [ ] Judge service for Java submissions, with isolated execution
 - [ ] Guest players
 - [ ] Private matches with invite links
