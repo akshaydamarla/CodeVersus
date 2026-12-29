@@ -12,6 +12,25 @@ const a = await host.newPage(),
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const stage = (label) => console.log(label)
 const solutions = {
+  'First Beacon': `
+    int n = in.nextInt(), first = 0, peak = Integer.MIN_VALUE;
+    for(int i=1;i<=n;i++){
+      int value=in.nextInt();
+      if(value>peak){peak=value; first=i;}
+    }
+    System.out.println(first);`,
+  'Night Reserve': `
+    long balance=0, minimum=0;
+    for(int n=in.nextInt();n>0;n--){
+      balance+=in.nextLong();
+      minimum=Math.min(minimum,balance);
+    }
+    System.out.println(-minimum);`,
+  'Echo Strips': `
+    String s=in.next();
+    int blocks=1;
+    for(int i=1;i<s.length();i++) if(s.charAt(i)!=s.charAt(i-1)) blocks++;
+    System.out.println(blocks);`,
   'Pair With Target Sum': `
     int n = in.nextInt(); long target = in.nextLong();
     Map<Long,Integer> prev = new HashMap<>();
