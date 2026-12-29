@@ -1,0 +1,109 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+
+const origin = 'http://127.0.0.1:5173'
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const host = await browser.newContext({
+  permissions: ['clipboard-read', 'clipboard-write'],
+})
+const guest = await browser.newContext()
+const a = await host.newPage(),
+  b = await guest.newPage()
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const stage = (label) => console.log(label)
+const solutions = {
+  'Pair With Target Sum': `
+    int n = in.nextInt(); long target = in.nextLong();
+    Map<Long,Integer> prev = new HashMap<>();
+    for(int i=0;i<n;i++){
+      long value = in.nextLong();
+      if(prev.containsKey(target-value)){
+        System.out.println(prev.get(target-value)+" "+i);
+        return;
+      }
+      prev.put(value,i);
+    }`,
+}
+try {
+  await a.goto(origin)
+  await button(a, 'Create invite link').waitFor()
+  await a.evaluate(() => document.fonts.ready)
+  if (process.env.CV_PREVIEW)
+    await a.screenshot({ path: process.env.CV_PREVIEW + '/home.png' })
+  await button(a, 'Create invite link').click()
+  await button(a, 'Copy invite link').click()
+  await button(a, 'Link copied').waitFor()
+  const invite = await a.evaluate(() => navigator.clipboard.readText())
+  assert.ok(invite.startsWith(origin + '/#invite='))
+  await b.goto(invite)
+  await button(b, 'Join duel').last().click()
+  for (const p of [a, b]) await p.locator('.on').waitFor()
+  stage('Two separate guests authenticated over WebSockets')
+  await button(a, 'Ready up').click()
+  await button(b, 'Ready up').click()
+  await Promise.all([a, b].map((p) => p.locator('.cm-content').waitFor()))
+  const title = await a.locator('article h2').innerText()
+  assert.equal(await b.locator('article h2').innerText(), title)
+  const clock = async (p) =>
+    (await p.locator('.bar b').innerText())
+      .split(':')
+      .reduce((m, s) => 60 * m + Number(s), 0)
+  const before = await clock(a)
+  assert.ok(before <= 480 && before > 460)
+  assert.ok(Math.abs(before - (await clock(b))) <= 1)
+  stage('Shared problem ' + title + ', ' + before + ' seconds remaining')
+  if (process.env.CV_PREVIEW)
+    await a.screenshot({ path: process.env.CV_PREVIEW + '/arena.png' })
+  async function write(page, code) {
+    await page.locator('.cm-content').click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText(code)
+  }
+  await write(
+    b,
+    'class Main { public static void main(String[] args){System.out.println(-1);} }',
+  )
+  await button(b, 'Submit').click()
+  await b.getByText('Wrong answer', { exact: true }).waitFor()
+  stage('Rival received WRONG_ANSWER')
+  assert.ok(solutions[title])
+  await write(
+    a,
+    'import java.util.*; public class Main { public static void main(String[] args){ Scanner in = new Scanner(System.in);' +
+      solutions[title] +
+      '}}',
+  )
+  await a.reload()
+  await a
+    .locator('.cm-content')
+    .getByText(/Scanner/)
+    .first()
+    .waitFor()
+  assert.ok((await clock(a)) < before)
+  stage('Refresh restored editor and advancing server clock')
+  await button(a, 'Submit').click()
+  await a.getByText('You won!', { exact: true }).waitFor()
+  await b.getByText('Your rival won', { exact: true }).waitFor()
+  await b.reload()
+  await b.getByText('Your rival won', { exact: true }).waitFor()
+  stage('ACCEPTED, one winner and stable result after refresh')
+} catch (error) {
+  for (const page of [a, b]) {
+    const visible = await page
+      .locator('body')
+      .innerText()
+      .catch(() => '')
+    console.log(
+      'Visible state',
+      visible.replace(/[a-zA-Z0-9_-]{30,}/g, '[redacted]').slice(0, 250),
+    )
+  }
+  console.log(
+    'Browser check failed',
+    error.name,
+    error.message.split('\n')[0].replace(/[a-zA-Z0-9_-]{30,}/g, '[redacted]'),
+  )
+  process.exitCode = 1
+} finally {
+  await browser.close()
+}
