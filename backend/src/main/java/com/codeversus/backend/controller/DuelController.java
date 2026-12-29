@@ -7,12 +7,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.codeversus.backend.dto.DuelSnapshot;
 import com.codeversus.backend.enums.Difficulty;
 import com.codeversus.backend.service.DuelService;
 import com.codeversus.backend.service.GuestTokens;
+import com.codeversus.backend.service.SubmissionService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -22,12 +22,17 @@ import jakarta.servlet.http.HttpServletResponse;
 public class DuelController {
 	public static final String COOKIE = "cv_guest";
 	private final DuelService duels;
+	private final SubmissionService submissions;
 
-	public DuelController(DuelService duels) {
+	public DuelController(DuelService duels, SubmissionService submissions) {
 		this.duels = duels;
+		this.submissions = submissions;
 	}
 
 	public record Create(Difficulty difficulty) {}
+	public record Submission(UUID requestId, String source) {
+		@Override public String toString() { return "Submission[private]"; }
+	}
 	public record Join(String token) {
 		@Override public String toString() { return "Join[private]"; }
 	}
@@ -56,6 +61,22 @@ public class DuelController {
 	@GetMapping("/{id}")
 	public DuelSnapshot get(@CookieValue(COOKIE) String token, @PathVariable UUID id) {
 		return duels.snapshot(id, GuestTokens.hash(token));
+	}
+
+	@GetMapping("/active")
+	public DuelSnapshot active(@CookieValue(COOKIE) String token) {
+		return duels.active(GuestTokens.hash(token));
+	}
+
+	@PostMapping(value = "/{id}/submit", headers = "X-CodeVersus=1")
+	public DuelSnapshot submit(@CookieValue(COOKIE) String token, @PathVariable UUID id,
+			@RequestBody Submission body) {
+		return submissions.submit(id, GuestTokens.hash(token), body.requestId(), body.source());
+	}
+
+	@PostMapping(value = "/{id}/forfeit", headers = "X-CodeVersus=1")
+	public DuelSnapshot forfeit(@CookieValue(COOKIE) String token, @PathVariable UUID id) {
+		return duels.forfeit(id, GuestTokens.hash(token));
 	}
 
 	@PostMapping(value = "/{id}/ready", headers = "X-CodeVersus=1")

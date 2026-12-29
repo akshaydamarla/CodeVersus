@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
@@ -17,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.codeversus.backend.enums.Difficulty;
+import com.codeversus.backend.judge.JavaJudge.Verdict;
 
 @SpringBootTest
 class DuelIntegrationTest {
@@ -102,5 +104,86 @@ class DuelIntegrationTest {
 		assertThat(a.problem()).isEqualTo(b.problem());
 		assertThat(a.problem().difficulty()).isEqualTo(Difficulty.MEDIUM);
 		assertThat(a.problem().samples()).hasSize(2);
+	}
+
+	private UUID play() {
+		var invite = service.create(host, Difficulty.EASY);
+		var id = invite.duel().id();
+		service.join(guest, invite.token());
+		service.ready(id, host);
+		service.ready(id, guest);
+		assertThatThrownBy(() -> service.receive(id, host, UUID.randomUUID(), "source"))
+				.isInstanceOf(ResponseStatusException.class);
+		when(clock.now()).thenReturn(now.plusSeconds(3));
+		return id;
+	}
+
+	@Test
+	void earlierAcceptedWinsEvenWhenItsVerdictArrivesAfterDeadline() {
+		var id = play();
+		var a = UUID.randomUUID();
+		var b = UUID.randomUUID();
+		when(clock.now()).thenReturn(now.plusSeconds(482));
+		service.receive(id, host, a, "source");
+		assertThat(service.receive(id, host, a, "source")).isNull();
+		service.receive(id, guest, b, "source");
+		assertThat(service.complete(id, guest, b, Verdict.ACCEPTED).winner()).isNull();
+		when(clock.now()).thenReturn(now.plusSeconds(483));
+		assertThat(service.snapshot(id, host).phase()).isEqualTo("RESOLVING");
+		assertThatThrownBy(() -> service.receive(id, guest, UUID.randomUUID(), "late"))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThat(service.complete(id, host, a, Verdict.ACCEPTED).winner()).isEqualTo(1);
+		assertThat(service.complete(id, host, a, Verdict.WRONG_ANSWER).winner()).isEqualTo(1);
+		assertThat(service.active(guest)).isNull();
+	}
+
+	@Test
+	void simultaneousAcceptsHaveOnlyOneWinner() throws Exception {
+		var id = play();
+		var a = UUID.randomUUID();
+		var b = UUID.randomUUID();
+		service.receive(id, guest, a, "source");
+		service.receive(id, host, b, "source");
+		try (var pool = Executors.newFixedThreadPool(2)) {
+			var gate = new CountDownLatch(1);
+			var first = pool.submit(() -> { gate.await(); return service.complete(id, guest, a, Verdict.ACCEPTED); });
+			var second = pool.submit(() -> { gate.await(); return service.complete(id, host, b, Verdict.ACCEPTED); });
+			gate.countDown();
+			assertThat(first.get().winner()).isEqualTo(2);
+			assertThat(second.get().winner()).isIn(null, 2);
+			assertThat(service.snapshot(id, host).winner()).isEqualTo(2);
+		}
+	}
+
+	@Test
+	void disconnectedGuestsReturnToDrawAtExactDeadline() {
+		var id = play();
+		var request = UUID.randomUUID();
+		service.receive(id, host, request, "source");
+		service.complete(id, host, request, Verdict.WRONG_ANSWER);
+		assertThat(service.snapshot(id, guest).lastVerdict()).isNull();
+		when(clock.now()).thenReturn(now.plusSeconds(483));
+		var result = service.snapshot(id, guest);
+		assertThat(result.phase()).isEqualTo("DRAW");
+		assertThat(result.winner()).isNull();
+		assertThat(service.snapshot(id, host).phase()).isEqualTo("DRAW");
+	}
+
+	@Test
+	void forfeitSurvivesLateVerdict() {
+		var id = play();
+		var request = UUID.randomUUID();
+		service.receive(id, host, request, "source");
+		assertThat(service.forfeit(id, host).winner()).isEqualTo(2);
+		assertThat(service.complete(id, host, request, Verdict.ACCEPTED).winner()).isEqualTo(2);
+	}
+
+	@Test
+	void abandonedWorkerDoesNotHoldDuelOpenForever() {
+		var id = play();
+		service.receive(id, host, UUID.randomUUID(), "source");
+		when(clock.now()).thenReturn(now.plusSeconds(124));
+		assertThat(service.snapshot(id, host).lastVerdict()).isEqualTo("INFRASTRUCTURE_ERROR");
+		assertThat(service.snapshot(id, guest).winner()).isNull();
 	}
 }
