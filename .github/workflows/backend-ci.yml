@@ -12,34 +12,16 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
 
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_DB: codeversus
-          POSTGRES_USER: akshaydamarla
-          POSTGRES_PASSWORD: Akshay@21
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U codeversus -d codeversus"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DB_URL: jdbc:postgresql://localhost:5432/codeversus
-      DB_USERNAME: akshaydamarla
-      DB_PASSWORD: Akshay@21
-
     steps:
       - name: Check out code
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -48,5 +30,27 @@ jobs:
           java-version: '25'
           cache: maven
 
-      - name: Build and test
-        run: ./mvnw -B verify
+      - name: Pull the pinned judge image
+        run: docker pull eclipse-temurin@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
+
+      - name: Verify migrations, API, duels and isolated Java submissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POSTGRES_DB=duel_test POSTGRES_USER=ci_runner
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD
+          container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
+            --env POSTGRES_DB --env POSTGRES_USER --env POSTGRES_PASSWORD postgres:15)
+          trap 'docker stop "$container" >/dev/null' EXIT
+          for attempt in {1..45}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$container" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          export DB_URL="jdbc:postgresql://127.0.0.1:$port/$POSTGRES_DB"
+          export DB_USERNAME="$POSTGRES_USER" DB_PASSWORD="$POSTGRES_PASSWORD"
+          ./mvnw -B clean verify '-Dtest=*Test,*Tests,*IT'

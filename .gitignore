@@ -4,3 +4,12 @@ target/
 *.iml
 .vscode/
 .DS_Store
+.env
+.env.*
+!.env.example
+*.local.properties
+*.log
+*.pem
+*.p12
+*.jks
+*.key
