@@ -45,17 +45,70 @@ const solutions = {
       prev.put(value,i);
     }`,
 }
-try {
-  await a.goto(origin)
-  await button(a, 'Create invite link').waitFor()
-  await a.evaluate(() => document.fonts.ready)
-  if (process.env.CV_PREVIEW)
-    await a.screenshot({ path: process.env.CV_PREVIEW + '/home.png' })
+const clock = async (p) =>
+  (await p.locator('.bar b').innerText())
+    .split(':')
+    .reduce((m, s) => 60 * m + Number(s), 0)
+
+async function createInvite() {
   await button(a, 'Create invite link').click()
   await button(a, 'Copy invite link').click()
   await button(a, 'Link copied').waitFor()
   const invite = await a.evaluate(() => navigator.clipboard.readText())
   assert.ok(invite.startsWith(origin + '/#invite='))
+  return invite
+}
+
+async function joinAndStart(invite, minutes) {
+  await b.goto(invite)
+  await b.getByText('8–24 min').waitFor()
+  await button(b, 'Join duel').last().click()
+  for (const p of [a, b]) {
+    await p.locator('.on').waitFor({ state: 'attached' })
+    await p.getByText(`Duel time · ${minutes} min`).waitFor()
+  }
+  stage('Two separate guests authenticated over WebSockets')
+  await button(a, 'Ready up').click()
+  await button(b, 'Ready up').click()
+  await Promise.all([a, b].map((p) => p.locator('.cm-content').waitFor()))
+  for (const p of [a, b]) {
+    const lines = await p.locator('.cm-content .cm-line').allTextContents()
+    assert.equal(lines[0], 'import java.util.*;')
+    assert.equal(lines[2], 'public class Main {')
+  }
+  const before = await clock(a)
+  assert.ok(before <= minutes * 60 && before > minutes * 60 - 20)
+  assert.ok(Math.abs(before - (await clock(b))) <= 1)
+  stage(
+    minutes + ' minute duel confirmed for both guests with Java starter import',
+  )
+}
+
+try {
+  await a.goto(origin)
+  for (const [level, minutes] of [
+    ['Medium', 16],
+    ['Hard', 24],
+  ]) {
+    await button(a, level).click()
+    assert.equal(
+      await a.locator('.facts b').last().innerText(),
+      minutes + ' min',
+    )
+    await joinAndStart(await createInvite(), minutes)
+    await button(a, 'Forfeit').click()
+    await button(a, 'Forfeit duel').click()
+    await a.getByText('Your rival won', { exact: true }).waitFor()
+    await b.getByText('You won!', { exact: true }).waitFor()
+    await b.goto('about:blank')
+    await button(a, 'New duel').click()
+  }
+  await button(a, 'Create invite link').waitFor()
+  await a.evaluate(() => document.fonts.ready)
+  assert.equal(await a.locator('.facts b').last().innerText(), '8 min')
+  if (process.env.CV_PREVIEW)
+    await a.screenshot({ path: process.env.CV_PREVIEW + '/home.png' })
+  const invite = await createInvite()
   const outsider = await browser.newContext()
   const room = new URL(a.url()).hash.slice(6)
   const headers = { 'X-CodeVersus': '1' }
@@ -84,22 +137,10 @@ try {
   )
   await outsider.close()
   stage('Outsider denied snapshot, socket ticket and Run')
-  await b.goto(invite)
-  await button(b, 'Join duel').last().click()
-  for (const p of [a, b]) await p.locator('.on').waitFor({ state: 'attached' })
-  stage('Two separate guests authenticated over WebSockets')
-  await button(a, 'Ready up').click()
-  await button(b, 'Ready up').click()
-  await Promise.all([a, b].map((p) => p.locator('.cm-content').waitFor()))
+  await joinAndStart(invite, 8)
   const title = await a.locator('article h2').innerText()
   assert.equal(await b.locator('article h2').innerText(), title)
-  const clock = async (p) =>
-    (await p.locator('.bar b').innerText())
-      .split(':')
-      .reduce((m, s) => 60 * m + Number(s), 0)
   const before = await clock(a)
-  assert.ok(before <= 480 && before > 460)
-  assert.ok(Math.abs(before - (await clock(b))) <= 1)
   stage('Shared problem ' + title + ', ' + before + ' seconds remaining')
   assert.ok(
     await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

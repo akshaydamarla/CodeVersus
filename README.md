@@ -4,7 +4,7 @@
 [![Frontend CI](https://github.com/akshaydamarla/CodeVersus/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/akshaydamarla/CodeVersus/actions/workflows/frontend-ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Challenge a friend to an eight-minute Java duel. Both players get the same problem, write their own solution and race to pass every judging case. No account is required.
+Challenge a friend to a timed Java duel. Both players get the same problem, write their own solution and race to pass every judging case. No account is required.
 
 **V1 runs locally.** The API, editor, private matches and Docker judge have been tested together. There is no hosted game yet. The [deployment plan](docs/deployment.md) covers Vercel, Render, Neon and the separate worker needed for a hosted beta.
 
@@ -14,10 +14,10 @@ Challenge a friend to an eight-minute Java duel. Both players get the same probl
 
 ## How to play
 
-1. Choose **Easy**, **Medium** or **Hard** and create an invitation. The link works once. The lobby expires 15 minutes after creation.
+1. Choose **Easy (8 minutes)**, **Medium (16 minutes)** or **Hard (24 minutes)** and create an invitation. The link works once. The lobby expires 15 minutes after creation.
 2. Share the link with a friend. On one computer, use a separate browser profile or a private window for the second player. Two regular tabs share the same guest cookie.
-3. Both players click **Ready up**. After a three-second countdown the problem appears and the 480-second server clock starts.
-4. Write a Java 25 class named `Main`. Read standard input and print just the answer. **Run** checks both public examples and shows expected and actual output only to you. Editing clears those results. **Submit** sends the solution straight to the judging cases, even if you skipped Run. Only Submit can win a match.
+3. Both players click **Ready up**. After a three-second countdown the problem appears and the server clock starts. Both players get the duration saved when the room was created.
+4. The Java 25 starter includes `import java.util.*;` above `public class Main`. Read standard input and print just the answer. **Run** checks both public examples and shows expected and actual output only to you. Editing clears those results. **Submit** sends the solution straight to the judging cases, even if you skipped Run. Only Submit can win a match.
 5. The earliest submission that passes every judging case wins. A submission must reach the server and be recorded strictly before the deadline. The judge can finish later. If neither player solves the problem, the duel ends in a draw.
 
 Disconnects leave the clock running. Reload the same tab to recover the editor draft and current match state. A forfeit awards the other player the win immediately.
@@ -47,7 +47,7 @@ flowchart LR
 | --- | --- |
 | [Frontend](frontend/src) | React 19, TypeScript, Vite and CodeMirror 6. Invitation, lobby, countdown, editor, verdicts and results. |
 | [Backend](backend/src/main/java/com/codeversus/backend) | Java 25, Spring Boot 4.1, Spring MVC and WebSockets. Controllers expose DTOs. Services enforce match rules. |
-| [Persistence](backend/src/main/resources/db/migration) | PostgreSQL 15, Flyway V1–V9, Spring Data JPA and JDBC. Each duel pins a problem and suite version. |
+| [Persistence](backend/src/main/resources/db/migration) | PostgreSQL 15, Flyway V1–V10, Spring Data JPA and JDBC. Each duel pins a problem, suite version and duration. |
 | [Local judge](docs/judge.md) | A separate Java process starts a nonroot Docker compiler and one fresh runtime per case. Network access is disabled. CPU, memory, processes, time, scratch space and output are bounded. |
 | [Tests](backend/src/test/java/com/codeversus/backend) | JUnit, AssertJ, Mockito, MockMvc, real PostgreSQL, Node’s test runner and Playwright with Chrome. |
 
@@ -116,7 +116,7 @@ All paths below start with `/api/v1`. Send JSON and the header `X-CodeVersus: 1`
 | GET | `/problems` | Enabled summaries. Optionally filter with `?difficulty=EASY`, `MEDIUM` or `HARD`. |
 | GET | `/problems/{id}` | Numeric ID lookup. Adds `statementMarkdown`, ordered `samples` and Java `starterCode`. |
 | POST | `/duels/guest` | Establish a guest cookie. Returns 204. |
-| POST | `/duels` | Create a room with a `difficulty`. Returns the snapshot and a single-use invitation token. |
+| POST | `/duels` | Create a room with a `difficulty`. Returns a snapshot with `durationSeconds` (480, 960 or 1440) and a single-use invitation token. |
 | POST | `/duels/join` | Redeem the invitation with its `token`. |
 | GET | `/duels/active`, `/duels/{id}` | Recover the current duel or read a member-specific snapshot. |
 | POST | `/duels/{id}/ready` | Mark your seat ready. Retries preserve the original countdown. |
@@ -141,16 +141,16 @@ export DB_URL=jdbc:postgresql://127.0.0.1:5432/codeversus_test
 (cd frontend && npm ci && npm test && npm run build)
 ```
 
-The second Maven command includes the Docker verdict and reference tests. For the upgrade path, use another empty test database, run `SPRING_FLYWAY_TARGET=8 ./mvnw -B -Dtest=BackendApplicationTests test` inside `backend/`, then run verification without the target.
+The second Maven command includes the Docker verdict and reference tests. For the upgrade path, use another empty test database, run `SPRING_FLYWAY_TARGET=9 ./mvnw -B -Dtest=BackendApplicationTests test` inside `backend/`, then run verification without the target.
 
-With the local judge and both servers running, execute `node frontend/tests/duel.mjs` from the repository root. The test creates a real match with two independent Chrome contexts and checks outsider access, sample output, direct submission, wrong answers, draft recovery, the server clock and a persistent winner.
+With the local judge and both servers running, execute `node frontend/tests/duel.mjs` from the repository root. The test checks the timers and starter code at all three difficulties in two independent Chrome contexts. It also checks outsider access, sample output, direct submission, wrong answers, draft recovery, the server clock and a persistent winner.
 
 | Local V1 check | Observed result |
 | --- | --- |
-| Backend including Docker checks | 67 passed, zero failures or skips |
-| Flyway | Fresh install through V9 and upgrade from V8 passed |
+| Backend including Docker checks | 70 passed, zero failures or skips |
+| Flyway | Fresh install through V10 and upgrade from V9 passed |
 | Reference solutions | All 12 passed inside the worker, including maximum-size inputs |
-| Frontend | Four tests passed, TypeScript and Vite production build passed |
+| Frontend | Five tests passed, TypeScript and Vite production build passed |
 | Browser duel | Two independent guests, wrong answer, refresh recovery, accepted solution and one winner |
 
 GitHub Actions runs `build-and-test` and `frontend-build-and-test` on pull requests into `main` and pushes to `main`. The backend job creates a disposable PostgreSQL 15 instance with a fresh password and runs the Docker tests. The frontend job installs locked dependencies, runs the Node tests and builds the production assets. The two-browser check runs separately on a live local stack. The table reports local results only.

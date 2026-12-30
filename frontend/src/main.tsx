@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import {
   api,
+  duelMinutes,
   finished,
   formatTime,
   invitation,
@@ -233,8 +234,8 @@ function App() {
               <em>Two rivals.</em>
             </h1>
             <p>
-              Challenge a friend to an eight-minute coding duel. First to pass
-              every hidden test wins.
+              Challenge a friend to a coding duel. First to pass every hidden
+              test wins.
             </p>
             <Players />
           </section>
@@ -295,7 +296,10 @@ function App() {
                 </span>
                 <span>
                   <Clock3 />
-                  Duration <b>8 min</b>
+                  Duration
+                  <b aria-live="polite">
+                    {joining ? '8–24' : duelMinutes[level]} min
+                  </b>
                 </span>
               </div>
               <button className="primary" disabled={busy} onClick={enter}>
@@ -346,6 +350,7 @@ function App() {
                 ? 'Ready to duel?'
                 : 'Invite your rival'}
           </h2>
+          <p>Duel time · {duel.durationSeconds / 60} min</p>
           <div className="rivals">
             {[1, 2].map((seat) => (
               <section key={seat}>
@@ -419,8 +424,10 @@ function App() {
       <dialog ref={help}>
         <h2>How to play</h2>
         <p>
-          Choose a difficulty and share the single-use invite link with a
-          friend. Both players must ready up before the three-second countdown.
+          Choose Easy ({duelMinutes.EASY} min), Medium ({duelMinutes.MEDIUM} min)
+          or Hard ({duelMinutes.HARD} min) and share the single-use invite link
+          with a friend. Both players must ready up before the three-second
+          countdown.
         </p>
         <p>
           Write a Java 25 class named Main. Read stdin and print only the
