@@ -21,11 +21,12 @@ public class DuelRepository {
 		this.db = db;
 	}
 
-	public void create(UUID id, String host, String invitation, Instant expires, ProblemTestSuite suite) {
+	public void create(UUID id, String host, String invitation, Instant expires, ProblemTestSuite suite,
+			int durationSeconds) {
 		db.update("""
-				insert into duels (id, host_hash, invitation_hash, expires_at, problem_id, suite_version)
-				values (?, ?, ?, ?, ?, ?)
-				""", id, host, invitation, Timestamp.from(expires), suite.getProblemId(), suite.getVersion());
+				insert into duels (id, host_hash, invitation_hash, expires_at, problem_id, suite_version, duration_seconds)
+				values (?, ?, ?, ?, ?, ?, ?)
+				""", id, host, invitation, Timestamp.from(expires), suite.getProblemId(), suite.getVersion(), durationSeconds);
 	}
 
 	public boolean reserve(UUID id, String player) {

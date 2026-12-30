@@ -1,4 +1,9 @@
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD'
+export const duelMinutes: Record<Difficulty, number> = {
+  EASY: 8,
+  MEDIUM: 16,
+  HARD: 24,
+}
 export interface Problem {
   title: string
   slug: string
@@ -22,6 +27,7 @@ export interface Duel {
   startsAt: string
   expiresAt: string
   deadline: string
+  durationSeconds: number
   winner: number | null
   problem: Problem | null
   lastVerdict: string | null

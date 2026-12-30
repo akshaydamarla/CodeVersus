@@ -13,6 +13,8 @@ import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -99,7 +101,7 @@ class DuelIntegrationTest {
 		assertThat(both.phase()).isEqualTo("COUNTDOWN");
 		assertThat(both.problem()).isNull();
 		assertThat(both.startsAt()).isEqualTo(now.plusSeconds(3));
-		assertThat(both.deadline()).isEqualTo(now.plusSeconds(483));
+		assertThat(both.deadline()).isEqualTo(both.startsAt().plusSeconds(960));
 		when(clock.now()).thenReturn(now.plusSeconds(2));
 		assertThat(service.ready(id, guest).startsAt()).isEqualTo(both.startsAt());
 		when(clock.now()).thenReturn(both.startsAt());
@@ -109,6 +111,31 @@ class DuelIntegrationTest {
 		assertThat(a.problem()).isEqualTo(b.problem());
 		assertThat(a.problem().difficulty()).isEqualTo(Difficulty.MEDIUM);
 		assertThat(a.problem().samples()).hasSize(2);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"EASY,480", "MEDIUM,960", "HARD,1440"})
+	void difficultySetsBothPlayersDeadlineAndClosesRunAndSubmitTogether(Difficulty level, int seconds) {
+		var invite = service.create(host, level);
+		var id = invite.duel().id();
+		assertThat(invite.duel().durationSeconds()).isEqualTo(seconds);
+		assertThat(service.join(guest, invite.token()).durationSeconds()).isEqualTo(seconds);
+		service.ready(id, host);
+		var countdown = service.ready(id, guest);
+		var deadline = countdown.startsAt().plusSeconds(seconds);
+		assertThat(countdown.deadline()).isEqualTo(deadline);
+
+		when(clock.now()).thenReturn(deadline.minusMillis(1));
+		assertThat(service.active(guest).deadline()).isEqualTo(deadline);
+		assertThat(service.forSamples(id, host, "source").deadline()).isEqualTo(deadline);
+		var request = UUID.randomUUID();
+		service.receive(id, host, request, "source");
+		when(clock.now()).thenReturn(deadline);
+		assertThat(service.snapshot(id, guest).phase()).isEqualTo("RESOLVING");
+		assertThatThrownBy(() -> service.forSamples(id, guest, "source")).isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> service.receive(id, guest, UUID.randomUUID(), "late"))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThat(service.complete(id, host, request, Verdict.ACCEPTED).winner()).isEqualTo(1);
 	}
 
 	private UUID play() {

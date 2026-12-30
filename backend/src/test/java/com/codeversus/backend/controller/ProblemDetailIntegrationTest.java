@@ -3,6 +3,7 @@ package com.codeversus.backend.controller;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -62,7 +63,7 @@ class ProblemDetailIntegrationTest {
 				.andExpect(jsonPath("$.samples[0].output").value("0 1\n"))
 				.andExpect(jsonPath("$.samples[1].input").value("3 6\n3 2 4\n"))
 				.andExpect(jsonPath("$.samples[1].output").value("1 2\n"))
-				.andExpect(jsonPath("$.starterCode", containsString("public class Main")))
+				.andExpect(jsonPath("$.starterCode", startsWith("import java.util.*;\n\npublic class Main")))
 				.andExpect(jsonPath("$.starterCode", containsString("public static void main(String[] args)")));
 	}
 

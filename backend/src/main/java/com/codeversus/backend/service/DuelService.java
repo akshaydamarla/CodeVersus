@@ -53,7 +53,12 @@ public class DuelService {
 		var suite = options.get(ThreadLocalRandom.current().nextInt(options.size()));
 		var id = UUID.randomUUID();
 		var token = GuestTokens.issue();
-		duels.create(id, player, GuestTokens.hash(token), clock.now().plusSeconds(900), suite);
+		int minutes = switch (difficulty) {
+			case EASY -> 8;
+			case MEDIUM -> 16;
+			case HARD -> 24;
+		};
+		duels.create(id, player, GuestTokens.hash(token), clock.now().plusSeconds(900), suite, minutes * 60);
 		reserve(id, player);
 		return new Invitation(snapshot(id, player), token);
 	}
